@@ -20,9 +20,19 @@ export default async function handler(req, res) {
   }
 
   try {
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-    const openaiKey = process.env.OPENAI_API_KEY;
+    const supabaseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ""
+  ).trim();
+
+  const supabaseKey = (
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    ""
+  ).trim();
+
+  const openaiKey = process.env.OPENAI_API_KEY;
 
     if (!supabaseUrl || !supabaseKey || !openaiKey) {
       return res.status(500).json({
