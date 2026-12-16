@@ -622,7 +622,34 @@
     <div id="auth-content"></div>
   </dialog>
 
-  <script>
+  <script type="module">
+    // Inisialisasi Supabase dibuat terpisah agar kegagalan konfigurasi akun
+    // tidak menghentikan katalog dan tampilan penyakit.
+    let supabase = null;
+    let supabaseInitError = "";
+
+    try {
+      const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+      const configResponse = await fetch("/api/config");
+
+      if (!configResponse.ok) {
+        throw new Error("Gagal mengambil konfigurasi Supabase.");
+      }
+
+      const config = await configResponse.json();
+      if (!config.supabaseUrl || !config.supabaseKey) {
+        throw new Error("Konfigurasi Supabase belum lengkap.");
+      }
+
+      supabase = createClient(
+        config.supabaseUrl.trim(),
+        config.supabaseKey.trim()
+      );
+    } catch (error) {
+      supabaseInitError = error.message || "Layanan akun belum dapat dihubungi.";
+      console.error("Supabase belum siap:", supabaseInitError);
+    }
+
     const diseaseCatalog = [
       { name: "Influenza", category: "Pernapasan", icon: "🤧", risk: "Biasanya ringan", summary: "Nyeri yang bikin hidung mampet, batuk, demam, dan badan pegal-pegal. Umumnya muncul mendadak dan bikin lemas.", symptoms: ["Demam atau menggigil", "Batuk, sakit tenggorokan, atau hidung mampet", "Badan pegal, sakit kepala, dan capek"], care: "Istirahat yang cukup, banyak minum, dan pantau dulu kondisinya. Kalau aman, obat untuk batuk atau demam bisa dipakai sesuai aturan di kemasan atau saran dokter.", seek: "Segera ke dokter kalau susah bernapas, nyeri dada, atau kondisinya terasa makin parah." },
       { name: "Diabetes", category: "Metabolik", icon: "🩸", risk: "Perlu pantau rutin", summary: "Diabetes adalah kondisi saat gula darah terlalu tinggi. Penyebab dan penanganannya tergantung jenisnya.", symptoms: ["Sering haus dan sering pipis", "Mudah capek atau penglihatan kabur", "Kadang baru terasa gejalanya setelah lama"], care: "Cek gula darah. Cara merawatnya bisa berbeda tergantung jenis diabetes, jadi ikuti anjuran dokter.", seek: "Segera periksa kalau pusing hebat, kebingungan, atau badan terasa lemas sekali.", types: [{ name: "Tipe 1", description: "Tubuh hampir tidak memproduksi insulin. Penanganannya perlu dibahas dengan dokter." }, { name: "Tipe 2", description: "Tubuh tidak menggunakan insulin dengan baik. Pola hidup dan pengobatan dibahas sesuai kondisi." }, { name: "Diabetes saat hamil", description: "Gula darah tinggi yang muncul saat kehamilan dan perlu dipantau tenaga kesehatan." }] },
@@ -905,7 +932,7 @@
       appendChatMessage(
         "assistant",
         currentUser
-          ? `Halo, ${currentUser.name}! Saya bisa membantu menjelaskan informasi kesehatan umum. Apa yang ingin kamu ketahui?`
+          ? `Halo, ${currentUser.user_metadata?.name || currentUser.email}! Saya bisa membantu menjelaskan informasi kesehatan umum. Apa yang ingin kamu ketahui?`
           : "Masuk atau buat akun untuk menggunakan asisten AI kesehatan."
       );
       chatStatus.textContent = "";
@@ -931,8 +958,8 @@
 
     function renderAccountState() {
       if (currentUser) {
-        authOpen.textContent = `Halo, ${currentUser.name}`;
-        authOpen.title = `Masuk sebagai ${currentUser.name}`;
+        authOpen.textContent = `Halo, ${currentUser.user_metadata?.name || currentUser.email}`;
+        authOpen.title = `Masuk sebagai ${currentUser.user_metadata?.name || currentUser.email}`;
         authOpen.disabled = true;
         logoutAction.hidden = false;
       } else {
@@ -941,6 +968,7 @@
         authOpen.disabled = false;
         logoutAction.hidden = true;
       }
+      
       updateChatAccess();
     }
 
@@ -992,18 +1020,25 @@
 
     logoutAction.addEventListener("click", async () => {
       logoutAction.disabled = true;
+
       try {
-        const response = await fetch("/api/auth/logout", { method: "POST" });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Tidak dapat keluar dari akun.");
+        if (!supabase) throw new Error(supabaseInitError || "Layanan akun belum siap.");
+        const { error } = await supabase.auth.signOut();
+
+        if (error) throw error;
+
         currentUser = null;
         chatMessages.length = 0;
+        authServiceError = "";
+
         renderAccountState();
         resetChat();
+
         navLinks.classList.remove("open");
         menuToggle.setAttribute("aria-expanded", "false");
+
       } catch (error) {
-        chatStatus.textContent = error.message || "Tidak dapat menghubungi server.";
+        chatStatus.textContent = error.message || "Tidak dapat keluar dari akun.";
         chatStatus.classList.add("error");
       } finally {
         logoutAction.disabled = false;
@@ -1021,36 +1056,62 @@
 
     authContent.addEventListener("submit", async (event) => {
       if (event.target.id !== "auth-form") return;
+
       event.preventDefault();
+
       const form = event.target;
       const formData = new FormData(form);
       const registering = authMode === "register";
-      const payload = {
-        email: formData.get("email"),
-        password: formData.get("password")
-      };
-      if (registering) payload.name = formData.get("name");
+
+      const email = formData.get("email");
+      const password = formData.get("password");
+      const name = formData.get("name");
 
       const status = document.getElementById("auth-status");
       const submit = form.querySelector(".auth-submit");
+
       status.textContent = "";
       submit.disabled = true;
       submit.textContent = registering ? "Membuat akun..." : "Memeriksa...";
+
       try {
-        const response = await fetch(`/api/auth/${registering ? "register" : "login"}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Permintaan akun gagal.");
-        currentUser = result.user;
+        if (!supabase) throw new Error(supabaseInitError || "Layanan akun belum siap.");
+        let result;
+
+        if (registering) {
+          result = await supabase.auth.signUp({
+            email,
+            password,
+            options: {
+              data: { name }
+            }
+          });
+        } else {
+          result = await supabase.auth.signInWithPassword({
+            email,
+            password
+          });
+        }
+
+        if (result.error) throw result.error;
+
+        currentUser = result.data.user;
         authServiceError = "";
+
+        if (registering && !result.data.session) {
+          currentUser = null;
+          renderAccountState();
+          resetChat();
+          status.textContent = "Pendaftaran berhasil. Silakan periksa email untuk verifikasi akun."; 
+          return;
+        }
+
         authDialog.close();
         renderAccountState();
         resetChat();
+
       } catch (error) {
-        status.textContent = error.message || "Tidak dapat menghubungi server. Coba lagi.";
+        status.textContent = error.message || "Permintaan akun gagal.";
       } finally {
         submit.disabled = false;
         submit.textContent = registering ? "Daftar" : "Masuk";
@@ -1063,62 +1124,105 @@
 
     async function loadCurrentUser() {
       try {
-        const response = await fetch("/api/auth/me");
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Status akun tidak dapat diperiksa.");
-        currentUser = result.user;
+        const { data, error } = await supabase.auth.getUser();
+
+        if (error) throw error;
+
+        currentUser = data.user;
+        authServiceError = "";
+
       } catch (error) {
         currentUser = null;
-        authServiceError = error.message || "Tidak dapat memeriksa akun. Jalankan website melalui server.";
+        authServiceError = supabaseInitError || error.message || "Tidak dapat memeriksa akun.";
       }
+
       renderAccountState();
       resetChat();
     }
+  
+  document.getElementById("chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
 
-    document.getElementById("chat-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!currentUser) {
-        openAuthDialog("login");
-        return;
-      }
-      const message = chatInput.value.trim();
-      if (!message || chatSend.disabled) return;
+  if (!currentUser) {
+    openAuthDialog("login");
+    return;
+  }
 
-      chatMessages.push({ role: "user", content: message });
-      appendChatMessage("user", message);
-      chatInput.value = "";
-      chatSend.disabled = true;
-      chatStatus.textContent = "";
-      const pending = appendChatMessage("assistant", "Sedang menyiapkan jawaban…", true);
+  const message = chatInput.value.trim();
+  if (!message || chatSend.disabled) return;
 
-      try {
-        const response = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: chatMessages.slice(-10) })
-        });
-        const result = await response.json();
-        if (response.status === 401) {
-          currentUser = null;
-          renderAccountState();
-          openAuthDialog("login");
-        }
-        if (!response.ok) throw new Error(result.error || "Asisten AI belum dapat menjawab. Coba lagi.");
-        if (typeof result.reply !== "string" || !result.reply.trim()) throw new Error("Jawaban AI kosong. Silakan coba lagi.");
-        pending.remove();
-        chatMessages.push({ role: "assistant", content: result.reply });
-        appendChatMessage("assistant", result.reply);
-      } catch (error) {
-        pending.remove();
-        chatMessages.pop();
-        chatStatus.textContent = error.message || "Tidak dapat menghubungi asisten AI. Pastikan server berjalan lalu coba lagi.";
-        chatStatus.classList.add("error");
-      } finally {
-        chatSend.disabled = !currentUser;
-        if (currentUser) chatInput.focus();
-      }
+  chatMessages.push({ role: "user", content: message });
+  appendChatMessage("user", message);
+  chatInput.value = "";
+  chatSend.disabled = true;
+  chatStatus.textContent = "";
+  chatStatus.classList.remove("error");
+
+  const pending = appendChatMessage(
+    "assistant",
+    "Sedang menyiapkan jawaban…",
+    true
+  );
+
+  try {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    const accessToken = sessionData.session?.access_token;
+
+    if (!accessToken) {
+      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+    }
+
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ messages: chatMessages.slice(-10) })
     });
+    
+    const result = await response.json();
 
+      if (response.status === 401) {
+        currentUser = null;
+        renderAccountState();
+        openAuthDialog("login");
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Asisten AI belum dapat menjawab. Coba lagi."
+        );
+      }
+
+      if (typeof result.reply !== "string" || !result.reply.trim()) {
+        throw new Error("Jawaban AI kosong. Silakan coba lagi.");
+      }
+
+      pending.remove();
+      chatMessages.push({ role: "assistant", content: result.reply });
+      appendChatMessage("assistant", result.reply);
+
+    } catch (error) {
+      pending.remove();
+      chatMessages.pop();
+
+      chatStatus.textContent =
+        error.message || "Tidak dapat menghubungi asisten AI.";
+      chatStatus.classList.add("error");
+
+    } finally {
+      chatSend.disabled = !currentUser;
+
+      if (currentUser) {
+        chatInput.focus();
+      }
+    }
+});
     document.getElementById("chat-reset").addEventListener("click", resetChat);
 
     function renderDashboard() {
