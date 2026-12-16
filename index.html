@@ -495,15 +495,27 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
     }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand img {
+      width: 45px;
+      height: 45px;
+      object-fit: contain;
+    }
   </style>
 </head>
 <body>
   <header class="topbar">
     <nav class="nav wrap" aria-label="Navigasi utama">
       <a class="brand" href="#" aria-label="Sehatpedia beranda">
-        <span class="brand-mark" aria-hidden="true">✚</span>
-        <span>sehat<span>pedia</span></span>
-      </a>
+      <img src="/logo.png" alt="Logo Sehatpedia">
+      <span>sehat<span>pedia</span></span>
+    </a>
       <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="nav-links">
         <span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span>
         <span>Menu</span>
