@@ -575,17 +575,17 @@
 
       <section class="panel ai-panel" id="asisten" aria-labelledby="ai-title">
         <div class="panel-heading">
-          <div><h2 id="ai-title">Tanya Sehatpedia AI</h2><p>Ajukan pertanyaan umum tentang kesehatan dalam bahasa sehari-hari.</p></div>
-          <span class="ai-badge">AI · OpenAI</span>
+          <div><h2 id="ai-title">Cek Keluhan Sehatpedia</h2><p>Tuliskan keluhanmu. Sistem mencocokkan kata gejala dengan informasi yang tersedia di katalog.</p></div>
+          <span class="ai-badge">Pencocokan gejala</span>
         </div>
         <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-label="Percakapan dengan asisten AI"></div>
         <form class="chat-compose" id="chat-form">
-          <textarea id="chat-input" maxlength="1800" rows="2" placeholder="Contoh: Apa kebiasaan yang membantu menjaga tekanan darah?" aria-label="Tulis pertanyaan untuk asisten AI" required></textarea>
+          <textarea id="chat-input" maxlength="1800" rows="2" placeholder="Contoh: Saya demam, batuk, dan sakit tenggorokan sejak kemarin…" aria-label="Tuliskan keluhan atau gejala" required></textarea>
           <button type="submit" id="chat-send">Kirim</button>
         </form>
         <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
         <div class="chat-footer">
-          <p class="chat-privacy">Pesan dikirim ke OpenAI untuk dijawab. Jangan masukkan nama, NIK, alamat, atau data pribadi. Bukan diagnosis atau layanan darurat.</p>
+          <p class="chat-privacy">Pencocokan dilakukan di browser, tidak dikirim ke layanan AI. Jangan masukkan data pribadi. Hasil bukan diagnosis.</p>
           <button class="chat-reset" id="chat-reset" type="button">Hapus chat</button>
         </div>
       </section>
@@ -945,8 +945,8 @@
       appendChatMessage(
         "assistant",
         currentUser
-          ? `Halo, ${currentUser.user_metadata?.name || currentUser.email}! Saya bisa membantu menjelaskan informasi kesehatan umum. Apa yang ingin kamu ketahui?`
-          : "Masuk atau buat akun untuk menggunakan asisten AI kesehatan."
+          ? `Halo, ${currentUser.user_metadata?.name || currentUser.email}! Saya bisa mencocokkan kata gejala dengan katalog. Ceritakan keluhanmu secara singkat.`
+          : "Masuk atau buat akun untuk menggunakan fitur pencocokan keluhan."
       );
       chatStatus.textContent = "";
       chatStatus.classList.remove("error");
@@ -958,10 +958,10 @@
       chatInput.disabled = !signedIn;
       chatSend.disabled = !signedIn;
       chatInput.placeholder = signedIn
-        ? "Contoh: Apa kebiasaan yang membantu menjaga tekanan darah?"
-        : "Masuk terlebih dahulu untuk bertanya kepada asisten AI.";
+        ? "Contoh: Saya demam, batuk, dan sakit tenggorokan sejak kemarin…"
+        : "Masuk terlebih dahulu untuk mencocokkan keluhan.";
       if (!signedIn && !chatStatus.classList.contains("error")) {
-        chatStatus.textContent = authServiceError || "Asisten AI tersedia setelah masuk ke akun.";
+        chatStatus.textContent = authServiceError || "Pencocokan keluhan tersedia setelah masuk ke akun.";
         chatStatus.classList.toggle("error", Boolean(authServiceError));
       } else if (signedIn && !chatStatus.classList.contains("error")) {
         chatStatus.textContent = "";
@@ -993,7 +993,7 @@
           <div class="auth-card-head">
             <div>
               <h2 id="auth-title">${registering ? "Buat akun Sehatpedia" : "Selamat datang kembali"}</h2>
-              <p>${registering ? "Daftar untuk menggunakan asisten kesehatan AI." : "Masuk untuk melanjutkan ke asisten kesehatan AI."}</p>
+              <p>${registering ? "Daftar untuk menggunakan fitur pencocokan keluhan." : "Masuk untuk melanjutkan ke fitur pencocokan keluhan."}</p>
             </div>
             <button class="close-btn" type="button" aria-label="Tutup">×</button>
           </div>
@@ -1152,90 +1152,119 @@
       renderAccountState();
       resetChat();
     }
-  
-  document.getElementById("chat-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
 
-  if (!currentUser) {
-    openAuthDialog("login");
-    return;
-  }
+    const symptomAliases = {
+      demam: ["demam", "panas badan", "suhu tinggi"],
+      batuk: ["batuk"],
+      pilek: ["pilek", "hidung meler", "hidung tersumbat", "bersin"],
+      tenggorokan: ["sakit tenggorokan", "nyeri tenggorokan", "serak"],
+      sakit_kepala: ["sakit kepala", "pusing kepala", "kepala nyeri"],
+      nyeri_otot: ["nyeri otot", "pegal", "badan pegal", "nyeri badan"],
+      lelah: ["lelah", "kelelahan", "letih", "lesu"],
+      mual: ["mual", "ingin muntah"],
+      muntah: ["muntah"],
+      diare: ["diare", "mencret", "buang air besar cair"],
+      perut: ["sakit perut", "nyeri perut", "kram perut"],
+      sesak: ["sesak napas", "sulit bernapas", "susah bernapas", "napas pendek"],
+      mengi: ["mengi", "napas berbunyi"],
+      ruam: ["ruam", "bintik merah", "bercak merah"],
+      gatal: ["gatal"],
+      nyeri_sendi: ["nyeri sendi", "sendi sakit", "sendi bengkak"],
+      haus: ["sering haus", "haus terus"],
+      sering_kencing: ["sering kencing", "sering buang air kecil"],
+      nyeri_kencing: ["sakit saat kencing", "nyeri saat buang air kecil"],
+      pendarahan: ["darah pada tinja", "kencing berdarah", "muntah darah"]
+    };
 
-  const message = chatInput.value.trim();
-  if (!message || chatSend.disabled) return;
-
-  chatMessages.push({ role: "user", content: message });
-  appendChatMessage("user", message);
-  chatInput.value = "";
-  chatSend.disabled = true;
-  chatStatus.textContent = "";
-  chatStatus.classList.remove("error");
-
-  const pending = appendChatMessage(
-    "assistant",
-    "Sedang menyiapkan jawaban…",
-    true
-  );
-
-  try {
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession();
-
-    if (sessionError) throw sessionError;
-
-    const accessToken = sessionData.session?.access_token;
-
-    if (!accessToken) {
-      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+    function normalizeComplaint(text) {
+      return text.toLocaleLowerCase("id")
+        .replace(/[’']/g, "")
+        .replace(/[.,!?;:()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     }
 
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${accessToken}`
-      },
-      body: JSON.stringify({ messages: chatMessages.slice(-10) })
-    });
-    
-    const result = await response.json();
+    function detectComplaintSymptoms(text) {
+      const normalized = normalizeComplaint(text);
+      const detected = [];
+      for (const [symptom, aliases] of Object.entries(symptomAliases)) {
+        const found = aliases.some((alias) => {
+          const phrase = normalizeComplaint(alias);
+          const negated = ["tidak " + phrase, "bukan " + phrase, "tanpa " + phrase,
+            "tidak mengalami " + phrase, "tidak ada " + phrase].some((negative) => normalized.includes(negative));
+          return normalized.includes(phrase) && !negated;
+        });
+        if (found) detected.push(symptom);
+      }
+      return detected;
+    }
 
-      if (response.status === 401) {
-        currentUser = null;
-        renderAccountState();
-        openAuthDialog("login");
+    function createSymptomReply(message) {
+      const detected = detectComplaintSymptoms(message);
+      if (!detected.length) {
+        return "Aku belum menemukan kata gejala yang dikenali. Coba tulis lebih spesifik, misalnya “demam dan batuk” atau “sakit perut dan mual”.\\n\\nFitur ini hanya mencocokkan kata gejala, bukan AI atau alat diagnosis.";
       }
 
-      if (!response.ok) {
-        throw new Error(
-          result.error || "Asisten AI belum dapat menjawab. Coba lagi."
+      const detailed = diseases.filter((disease) =>
+        !disease.limitedInfo && Array.isArray(disease.symptoms) && disease.symptoms.length
+      );
+      const results = detailed.map((disease) => {
+        const symptomText = normalizeComplaint(disease.symptoms.join(" "));
+        const hits = detected.filter((key) =>
+          symptomAliases[key].some((alias) => symptomText.includes(normalizeComplaint(alias))) ||
+          (key === "nyeri_otot" && /nyeri otot|pegal|nyeri badan/.test(symptomText)) ||
+          (key === "lelah" && /lelah|letih|lesu/.test(symptomText))
         );
+        return { disease, hits };
+      }).filter((item) => item.hits.length)
+        .sort((a, b) => b.hits.length - a.hits.length)
+        .slice(0, 3);
+
+      let reply = `Gejala/kata yang terdeteksi: ${detected.map((key) => symptomAliases[key][0]).join(", ")}.\\n\\n`;
+      if (results.length) {
+        reply += "Beberapa topik katalog yang memiliki kata gejala serupa (bukan diagnosis):\\n";
+        results.forEach(({ disease, hits }) => {
+          reply += `\\n• ${disease.name} — kecocokan kata: ${hits.map((key) => symptomAliases[key][0]).join(", ")}\\n${disease.summary}`;
+        });
+      } else {
+        reply += "Belum ada kecocokan dengan daftar gejala terstruktur di katalog. Kamu bisa mencari topik secara manual di bagian katalog penyakit.";
       }
-
-      if (typeof result.reply !== "string" || !result.reply.trim()) {
-        throw new Error("Jawaban AI kosong. Silakan coba lagi.");
+      reply += "\\n\\nCatatan: banyak penyakit memiliki gejala yang sama. Hasil ini hanya pencocokan kata, tidak menghitung kemungkinan penyakit dan bukan diagnosis. Jika keluhan berat, memburuk, atau menetap, beri tahu orang dewasa tepercaya dan hubungi tenaga kesehatan.";
+      if (/nyeri dada|sakit dada|sesak napas berat|sulit bernapas|wajah mencong|bicara pelo|lemah sebelah|pingsan|kejang|muntah darah|perdarahan banyak/i.test(message)) {
+        reply += "\\n\\nPERHATIAN: keluhan yang ditulis bisa menandakan kondisi darurat. Segera beri tahu orang dewasa tepercaya dan cari pertolongan medis darurat. Jangan menunggu hasil pencocokan.";
       }
-
-      pending.remove();
-      chatMessages.push({ role: "assistant", content: result.reply });
-      appendChatMessage("assistant", result.reply);
-
-    } catch (error) {
-      pending.remove();
-      chatMessages.pop();
-
-      chatStatus.textContent =
-        error.message || "Tidak dapat menghubungi asisten AI.";
-      chatStatus.classList.add("error");
-
-    } finally {
-      chatSend.disabled = !currentUser;
-
-      if (currentUser) {
-        chatInput.focus();
-      }
+      return reply;
     }
-});
+
+    document.getElementById("chat-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!currentUser) {
+        openAuthDialog("login");
+        return;
+      }
+      const message = chatInput.value.trim();
+      if (!message || chatSend.disabled) return;
+      appendChatMessage("user", message);
+      chatInput.value = "";
+      chatSend.disabled = true;
+      chatStatus.textContent = "";
+      chatStatus.classList.remove("error");
+      const pending = appendChatMessage("assistant", "Sedang mencocokkan kata gejala dengan katalog…", true);
+      window.setTimeout(() => {
+        try {
+          pending.remove();
+          appendChatMessage("assistant", createSymptomReply(message));
+        } catch (error) {
+          pending.remove();
+          chatStatus.textContent = "Terjadi kendala saat mencocokkan keluhan. Coba kalimat yang lebih sederhana.";
+          chatStatus.classList.add("error");
+          console.error("Local symptom matcher error:", error);
+        } finally {
+          chatSend.disabled = !currentUser;
+          if (currentUser) chatInput.focus();
+        }
+      }, 60);
+    });
     document.getElementById("chat-reset").addEventListener("click", resetChat);
 
     function renderDashboard() {
